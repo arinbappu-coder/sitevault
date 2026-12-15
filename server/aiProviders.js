@@ -3,6 +3,12 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { MODAL_SAFETY_MARKER, MODAL_SAFETY_SCRIPT } from './interactiveSafety.js';
 
+const NVIDIA_MODELS_URL = 'https://integrate.api.nvidia.com/v1/models';
+const NVIDIA_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const NVIDIA_MODEL_CACHE_MS = 10 * 60 * 1000;
+const NVIDIA_ULTRA_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+let nvidiaModelCache = { expiresAt: 0, models: [] };
+
 // BYOK AI Provider Adapters (No server-side keys stored or billed)
 
 export const FREE_PROVIDERS = [
@@ -677,6 +683,135 @@ async function readJsonResponse(res) {
 function makeTimeoutSignal(timeoutMs = 8000, parentSignal) {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   return parentSignal ? AbortSignal.any([timeoutSignal, parentSignal]) : timeoutSignal;
+}
+
+export async function discoverActiveNvidiaModels({
+  apiKey,
+  fetchImpl = fetch,
+  forceRefresh = false,
+  signal,
+} = {}) {
+  if (!forceRefresh && nvidiaModelCache.expiresAt > Date.now() && nvidiaModelCache.models.length) {
+    return [...nvidiaModelCache.models];
+  }
+  if (typeof apiKey !== 'string' || !apiKey.trim()) {
+    throw new Error('Server NVIDIA_API_KEY is not configured yet in Render Environment Variables.');
+  }
+  const response = await fetchImpl(NVIDIA_MODELS_URL, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${apiKey.trim()}`,
+    },
+    redirect: 'error',
+    signal: makeTimeoutSignal(10000, signal),
+  });
+  if (!response.ok) {
+    throw new Error(`NVIDIA model discovery returned HTTP ${response.status}.`);
+  }
+  const data = await readJsonResponse(response);
+  const entries = Array.isArray(data?.data) ? data.data : [];
+  const active = entries
+    .map((entry) => typeof entry?.id === 'string' ? entry.id.trim() : '')
+    .filter(Boolean);
+  if (active.length) {
+    nvidiaModelCache = { expiresAt: Date.now() + NVIDIA_MODEL_CACHE_MS, models: [...new Set(active)] };
+  }
+  return [...new Set(active.length ? active : [NVIDIA_ULTRA_MODEL])];
+}
+
+function preferredNvidiaModelQueue(activeModels, preferredModels = []) {
+  const active = new Set(Array.isArray(activeModels) ? activeModels : []);
+  const staticCandidates = [
+    ...preferredModels,
+    'meta/llama-3.3-70b-instruct',
+    'qwen/qwen2.5-coder-32b-instruct',
+    'nvidia/llama-3.1-nemotron-70b-instruct',
+    'mistralai/mistral-large-2-instruct',
+    NVIDIA_ULTRA_MODEL,
+    'qwen/qwen3-coder-480b-a35b-instruct',
+    'deepseek-ai/deepseek-r1',
+  ];
+  const discoveredPreferred = active.size
+    ? [...active].filter((model) =>
+      /llama|qwen|nemotron|mistral|deepseek|gemma/i.test(model))
+    : [];
+  const queue = [];
+  for (const model of [...staticCandidates, ...discoveredPreferred]) {
+    if (typeof model !== 'string' || !model.trim()) continue;
+    if (active.size && !active.has(model)) continue;
+    if (!queue.includes(model)) queue.push(model);
+  }
+  if (!queue.length && active.size) {
+    return [...active].slice(0, 8);
+  }
+  if (!queue.length) return [...staticCandidates.filter((model, index, models) => models.indexOf(model) === index)];
+  return queue;
+}
+
+export async function runNvidiaChatCompletions({
+  apiKey,
+  messages,
+  preferredModels = [],
+  temperature = 0.35,
+  maxTokens = 16000,
+  fetchImpl = fetch,
+  signal,
+  timeoutMs = 25000,
+} = {}) {
+  const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+  if (!cleanKey) {
+    throw new Error('Server NVIDIA_API_KEY is not configured yet in Render Environment Variables.');
+  }
+  let activeModels = [];
+  try {
+    activeModels = await discoverActiveNvidiaModels({ apiKey: cleanKey, fetchImpl, signal });
+  } catch {
+    activeModels = [];
+  }
+  const queue = preferredNvidiaModelQueue(activeModels, preferredModels);
+  let lastError;
+  for (const model of queue) {
+    try {
+      const response = await fetchImpl(NVIDIA_CHAT_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cleanKey}`,
+        },
+        redirect: 'error',
+        signal: makeTimeoutSignal(timeoutMs, signal),
+        body: JSON.stringify({
+          model,
+          temperature,
+          max_tokens: maxTokens,
+          messages,
+        }),
+      });
+      const data = await readJsonResponse(response);
+      if (!response.ok) {
+        lastError = new Error(`NVIDIA model ${model} returned HTTP ${response.status}.`);
+        lastError.status = response.status;
+        continue;
+      }
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) {
+        lastError = new Error(`NVIDIA model ${model} returned an empty response.`);
+        continue;
+      }
+      return { content: content.trim(), model };
+    } catch (error) {
+      if (error?.name === 'AbortError' && signal?.aborted) throw error;
+      lastError = error;
+    }
+  }
+  const error = new Error(
+    lastError?.message
+      ? `Zynthrion could not find an active NVIDIA model. ${lastError.message}`
+      : 'Zynthrion could not find an active NVIDIA model.',
+  );
+  error.status = lastError?.status === 429 ? 429 : 503;
+  throw error;
 }
 
 async function requestCustomEndpoint({
@@ -2030,83 +2165,44 @@ export async function runZynthrionTemplateEdit({
 
 Never return raw HTML/CSS/JS code to the chat. These files exist only inside the protected preview system. Return the complete protected file markers for server-side parsing, plus a concise summary.`;
   const userPrompt = buildUserPrompt(prompt.trim(), currentFiles);
-  const models = [
-    'meta/llama-3.3-70b-instruct',
-    'qwen/qwen2.5-coder-32b-instruct',
-    'nvidia/llama-3.1-nemotron-70b-instruct',
-    'mistralai/mistral-large-2-instruct',
-    'qwen/qwen3-coder-480b-a35b-instruct',
-  ];
-  let lastStatus = 503;
-  let lastDiagnostic = 'No NVIDIA model response was received.';
-  for (const model of models) {
+  try {
+    const completion = await runNvidiaChatCompletions({
+      apiKey,
+      preferredModels: [
+        'meta/llama-3.3-70b-instruct',
+        'qwen/qwen2.5-coder-32b-instruct',
+        'nvidia/llama-3.1-nemotron-70b-instruct',
+        'mistralai/mistral-large-2-instruct',
+        NVIDIA_ULTRA_MODEL,
+        'qwen/qwen3-coder-480b-a35b-instruct',
+      ],
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.25,
+      fetchImpl,
+      signal,
+      timeoutMs: 25000,
+    });
+    let parsed;
     try {
-      const response = await fetchImpl('https://integrate.api.nvidia.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        redirect: 'error',
-        signal: makeTimeoutSignal(25000, signal),
-        body: JSON.stringify({
-          model,
-          temperature: 0.25,
-          max_tokens: 16000,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      const data = await readJsonResponse(response);
-      if (!response.ok) {
-        lastDiagnostic = `Model ${model} returned HTTP ${response.status}.`;
-        if (response.status === 429 || response.status >= 500) {
-          lastStatus = response.status;
-          continue;
-        }
-        throw new Error(`Zynthrion Coder model ${model} returned HTTP ${response.status}.`);
-      }
-      const rawText = data?.choices?.[0]?.message?.content;
-      if (typeof rawText !== 'string') throw new Error('Zynthrion returned an invalid preview response.');
-      let parsed;
-      try {
-        parsed = extractZynthrionPreviewOutput(rawText, currentFiles);
-      } catch (extractionError) {
-        try {
-          parsed = parseAiFileOutput(rawText, currentFiles);
-        } catch {
-          lastDiagnostic = `Model ${model} returned unusable HTML: ${extractionError.message}`;
-          continue;
-        }
-      }
-      new Function(parsed.files['app.js']);
-      if (!parsed.files['app.js'].includes(MODAL_SAFETY_MARKER)) {
-        parsed.files['app.js'] = `${parsed.files['app.js']}\n${MODAL_SAFETY_SCRIPT}`;
-      }
-      return {
-        summary: parsed.summary,
-        files: parsed.files,
-        model,
-      };
-    } catch (error) {
-      if (error?.name === 'AbortError') throw error;
-      if (error?.status === 429 || (Number.isInteger(error?.status) && error.status >= 500)) {
-        lastStatus = error.status;
-        lastDiagnostic = `Model ${model} failed with HTTP ${error.status}.`;
-        continue;
-      }
-      if (error instanceof SyntaxError) {
-        lastDiagnostic = `Model ${model} returned invalid JavaScript: ${error.message}`;
-        continue;
-      }
-      throw error;
+      parsed = extractZynthrionPreviewOutput(completion.content, currentFiles);
+    } catch (extractionError) {
+      parsed = parseAiFileOutput(completion.content, currentFiles);
     }
+    new Function(parsed.files['app.js']);
+    if (!parsed.files['app.js'].includes(MODAL_SAFETY_MARKER)) {
+      parsed.files['app.js'] = `${parsed.files['app.js']}\n${MODAL_SAFETY_SCRIPT}`;
+    }
+    return {
+      summary: parsed.summary,
+      files: parsed.files,
+      model: completion.model,
+    };
+  } catch (error) {
+    throw error;
   }
-  const error = new Error(`Zynthrion Coder could not generate the live preview. ${lastDiagnostic}`);
-  error.status = lastStatus === 429 ? 429 : 503;
-  throw error;
 }
 
 export function classifyZynthrionPrompt({ prompt, imageDataUrl }) {
@@ -2156,14 +2252,6 @@ export async function runZynthrionChat({
   }
 
   const classified = classifyZynthrionPrompt({ prompt, imageDataUrl });
-  const fallbackModels = [
-    classified.model,
-    'meta/llama-3.3-70b-instruct',
-    'qwen/qwen2.5-coder-32b-instruct',
-    'nvidia/llama-3.1-nemotron-70b-instruct',
-    'mistralai/mistral-large-2-instruct',
-    'qwen/qwen3-coder-480b-a35b-instruct',
-  ].filter((model, index, models) => models.indexOf(model) === index);
   const recentHistory = Array.isArray(history)
     ? history
       .filter((message) => message && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string')
@@ -2175,75 +2263,46 @@ export async function runZynthrionChat({
     : [];
   const systemPrompt = 'Identify as Zynthrion, a Claude-style AI assistant created by a solo developer. Respond in a calm senior-engineer tone with concise, complete guidance and minimal filler. Never return raw HTML, CSS, JavaScript, or fenced code blocks to the user. The live preview system applies protected source files internally; describe only what changed.';
 
-  let lastError;
-  for (const model of fallbackModels) {
-    const userContent = imageDataUrl
-      ? [
-        { type: 'text', text: prompt.trim() },
-        { type: 'image_url', image_url: { url: imageDataUrl } },
-      ]
-      : prompt.trim();
-    try {
-      const response = await fetchImpl('https://integrate.api.nvidia.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        redirect: 'error',
-        signal: makeTimeoutSignal(25000, signal),
-        body: JSON.stringify({
-          model,
-          temperature: 0.35,
-          max_tokens: 16000,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...recentHistory,
-            { role: 'user', content: userContent },
-          ],
-        }),
-      });
-      const data = await readJsonResponse(response);
-      if (!response.ok) {
-        if (response.status === 429 || response.status >= 500) {
-          lastError = new Error(`NVIDIA model request failed with HTTP ${response.status}.`);
-          lastError.status = response.status;
-          continue;
-        }
-        throw new Error(`Zynthrion could not complete the request (HTTP ${response.status}).`);
-      }
-      const text = data?.choices?.[0]?.message?.content;
-      if (typeof text !== 'string' || !text.trim()) {
-        throw new Error('Zynthrion returned an empty response.');
-      }
-      const answer = text
-        .replace(/```[\s\S]*?```/g, '[live preview updated]')
-        .replace(/(?:^|\n)\s*<(?:!doctype|html|head|body|style|script)\b[\s\S]*$/gi, '[live preview updated]')
-        .trim()
-        .slice(0, 8000);
-      if (!answer) throw new Error('Zynthrion returned an empty response.');
-      const engine = model === 'nvidia/nemotron-3.5-super-vl'
-        ? 'Vision'
-        : model === 'deepseek-ai/deepseek-r1'
-          ? 'DeepLogic'
-          : model === 'qwen/qwen3-coder-480b-a35b-instruct'
-            ? 'Coder'
-            : 'Ultra';
-      return {
-        answer,
-        engine,
-        model,
-      };
-    } catch (error) {
-      if (error?.name === 'AbortError') throw error;
-      if (error?.status === 429 || (Number.isInteger(error?.status) && error.status >= 500)) {
-        lastError = error;
-        continue;
-      }
-      throw error;
-    }
-  }
-  const error = new Error('Zynthrion AI is temporarily unavailable. Please try again.');
-  error.status = lastError?.status === 429 ? 429 : 503;
-  throw error;
+  const userContent = imageDataUrl
+    ? [
+      { type: 'text', text: prompt.trim() },
+      { type: 'image_url', image_url: { url: imageDataUrl } },
+    ]
+    : prompt.trim();
+  const completion = await runNvidiaChatCompletions({
+    apiKey,
+    preferredModels: [
+      classified.model,
+      'meta/llama-3.3-70b-instruct',
+      'qwen/qwen2.5-coder-32b-instruct',
+      'nvidia/llama-3.1-nemotron-70b-instruct',
+      'mistralai/mistral-large-2-instruct',
+      NVIDIA_ULTRA_MODEL,
+      'qwen/qwen3-coder-480b-a35b-instruct',
+      'deepseek-ai/deepseek-r1',
+    ],
+    messages: [
+      { role: 'system', content: systemPrompt },
+      ...recentHistory,
+      { role: 'user', content: userContent },
+    ],
+    temperature: 0.35,
+    fetchImpl,
+    signal,
+    timeoutMs: 25000,
+  });
+  const answer = completion.content
+    .replace(/```[\s\S]*?```/g, '[live preview updated]')
+    .replace(/(?:^|\n)\s*<(?:!doctype|html|head|body|style|script)\b[\s\S]*$/gi, '[live preview updated]')
+    .trim()
+    .slice(0, 8000);
+  if (!answer) throw new Error('Zynthrion returned an empty response.');
+  const engine = completion.model === 'nvidia/nemotron-3.5-super-vl'
+    ? 'Vision'
+    : completion.model === 'deepseek-ai/deepseek-r1'
+      ? 'DeepLogic'
+      : /qwen.*coder|qwen2\.5-coder/i.test(completion.model)
+        ? 'Coder'
+        : 'Ultra';
+  return { answer, engine, model: completion.model };
 }

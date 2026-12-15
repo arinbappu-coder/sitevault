@@ -7,6 +7,7 @@ import {
   FREE_PROVIDERS,
   parseAiFileOutput,
   routeByokWebsiteEdit,
+  runNvidiaChatCompletions,
   runByokPromptCoach,
   runByokWebsiteEdit,
   verifyProviderKey,
@@ -17,6 +18,47 @@ const fallbackFiles = {
   'styles.css': 'body { color: black; }',
   'app.js': 'document.body.dataset.ready = "true";',
 };
+
+test('NVIDIA failover retries HTTP 410 and succeeds with the next active model', async () => {
+  let chatCalls = 0;
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith('/models')) {
+      return new Response(JSON.stringify({
+        data: [
+          { id: 'meta/llama-3.3-70b-instruct' },
+          { id: 'qwen/qwen2.5-coder-32b-instruct' },
+          { id: 'nvidia/nemotron-3-ultra-550b-a55b' },
+        ],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    chatCalls += 1;
+    const body = JSON.parse(options.body);
+    if (body.model === 'meta/llama-3.3-70b-instruct') {
+      return new Response(JSON.stringify({ error: { message: 'retired model' } }), {
+        status: 410,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: 'Fallback model succeeded.' } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  const result = await runNvidiaChatCompletions({
+    apiKey: 'test-nvidia-key',
+    preferredModels: [
+      'meta/llama-3.3-70b-instruct',
+      'qwen/qwen2.5-coder-32b-instruct',
+      'nvidia/nemotron-3-ultra-550b-a55b',
+    ],
+    messages: [{ role: 'user', content: 'Say hello' }],
+    fetchImpl,
+  });
+
+  assert.equal(result.model, 'qwen/qwen2.5-coder-32b-instruct');
+  assert.equal(result.content, 'Fallback model succeeded.');
+  assert.equal(chatCalls, 2);
+});
 
 test('Zynthrion Coder extracts fenced and raw HTML without JSON parsing', () => {
   const fenced = extractZynthrionPreviewOutput(
