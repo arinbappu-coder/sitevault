@@ -3901,10 +3901,11 @@ select:focus-visible {
 }
 
 .sv-zynthrion-pro-badge {
-  border: 1px solid rgba(165, 180, 252, 0.35);
+  border: 1px solid #334155;
   border-radius: 999px;
   padding: 5px 9px;
-  color: #c7d2fe;
+  background: #0f172a;
+  color: #f8fafc;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.12em;

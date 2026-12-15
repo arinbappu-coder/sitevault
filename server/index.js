@@ -617,7 +617,12 @@ app.post('/api/zynthrion/edit-template',
     } catch (error) {
       if (error?.status === 429) return res.status(429).json({ error: 'Zynthrion AI is busy. Please try again shortly.' });
       if (error?.status === 503) return res.status(503).json({ error: error.message || 'Zynthrion AI is temporarily unavailable.' });
-      return res.status(502).json({ error: 'Zynthrion could not update the live preview.' });
+      return res.status(502).json({
+        error: redactErrorMessage(
+          error.message || 'Zynthrion could not update the live preview.',
+          [process.env.NVIDIA_API_KEY].filter(Boolean),
+        ),
+      });
     }
   });
 

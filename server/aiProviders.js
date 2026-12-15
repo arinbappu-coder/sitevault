@@ -428,6 +428,78 @@ function normalizeAiFiles(parsed, fallbackFiles) {
   };
 }
 
+export function extractZynthrionPreviewOutput(rawText, fallbackFiles = {}) {
+  const text = typeof rawText === 'string' ? rawText.trim() : '';
+  if (!text) throw new Error('Zynthrion returned an empty response.');
+
+  let previewHtml = '';
+  const htmlFence = text.match(/```html\s*([\s\S]*?)```/i);
+  if (htmlFence) previewHtml = htmlFence[1].trim();
+  if (!previewHtml) {
+    const doctypeMatch = text.match(/<!doctype html>[\s\S]*?<\/html>/i);
+    if (doctypeMatch) previewHtml = doctypeMatch[0].trim();
+  }
+  if (!previewHtml) {
+    const htmlMatch = text.match(/<html\b[\s\S]*?<\/html>/i);
+    if (htmlMatch) previewHtml = htmlMatch[0].trim();
+  }
+  if (!previewHtml) {
+    const jsonPayload = findJsonPayload(text);
+    previewHtml = typeof jsonPayload?.html === 'string'
+      ? jsonPayload.html
+      : typeof jsonPayload?.previewHtml === 'string'
+        ? jsonPayload.previewHtml
+        : typeof jsonPayload?.['index.html'] === 'string'
+          ? jsonPayload['index.html']
+          : '';
+  }
+  previewHtml = stripCodeFences(previewHtml).trim();
+  if (!/<(?:!doctype|html|head|body)\b/i.test(previewHtml)) {
+    throw new Error('The Coder response did not contain an HTML document or <html> block.');
+  }
+
+  const cssFence = text.match(/```(?:css|styles\.css)\s*([\s\S]*?)```/i);
+  const styleMatch = previewHtml.match(/<style\b[^>]*>([\s\S]*?)<\/style>/i);
+  const stylesCss = cssFence?.[1]?.trim()
+    || styleMatch?.[1]?.trim()
+    || fallbackFiles['styles.css']
+    || '';
+
+  const jsFence = text.match(/```(?:javascript|js|app\.js)\s*([\s\S]*?)```/i);
+  const scriptMatches = [...previewHtml.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  const inlineJs = scriptMatches.map((match) => match[1].trim()).filter(Boolean).join('\n');
+  const appJs = jsFence?.[1]?.trim()
+    || inlineJs
+    || fallbackFiles['app.js']
+    || 'document.addEventListener("DOMContentLoaded",()=>{});';
+
+  const strippedText = text
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/<!doctype html>[\s\S]*?<\/html>/gi, '')
+    .replace(/<html\b[\s\S]*?<\/html>/gi, '')
+    .replace(/^\s*(?:<<<SUMMARY>>>|SUMMARY:|Here(?:'s| is)?)\s*/i, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const summary = strippedText
+    ? strippedText.split(/[.!?]/).filter(Boolean).slice(0, 2).join('. ').slice(0, 240).replace(/[.]+$/, '') + '.'
+    : 'Updated the live preview.';
+
+  return {
+    previewHtml,
+    summary,
+    files: {
+      'index.html': previewHtml,
+      'styles.css': stylesCss,
+      'app.js': appJs,
+    },
+  };
+}
+
+export function extractZynthrionPreviewHtml(rawText) {
+  return extractZynthrionPreviewOutput(rawText).previewHtml;
+}
+
 function parseMarkdownSections(text, fallbackFiles) {
   const fencedSections = {};
   const fence = /```(html|index\.html|css|styles\.css|js|javascript|app\.js)\s*\r?\n([\s\S]*?)```/gi;
@@ -775,7 +847,7 @@ async function callOpenAICompatible({
       ...extraHeaders,
     },
     redirect: 'error',
-    signal: makeTimeoutSignal(timeoutMs, signal),
+    signal: makeTimeoutSignal(25000, signal),
     body: JSON.stringify({
       model,
       temperature: 0.4,
@@ -1959,13 +2031,14 @@ export async function runZynthrionTemplateEdit({
 Never return raw HTML/CSS/JS code to the chat. These files exist only inside the protected preview system. Return the complete protected file markers for server-side parsing, plus a concise summary.`;
   const userPrompt = buildUserPrompt(prompt.trim(), currentFiles);
   const models = [
-    'qwen/qwen2.5-coder-32b-instruct',
     'meta/llama-3.3-70b-instruct',
-    'nvidia/nemotron-3.5-super-vl',
-    'deepseek-ai/deepseek-r1',
+    'qwen/qwen2.5-coder-32b-instruct',
+    'nvidia/llama-3.1-nemotron-70b-instruct',
+    'mistralai/mistral-large-2-instruct',
     'qwen/qwen3-coder-480b-a35b-instruct',
   ];
   let lastStatus = 503;
+  let lastDiagnostic = 'No NVIDIA model response was received.';
   for (const model of models) {
     try {
       const response = await fetchImpl('https://integrate.api.nvidia.com/v1/chat/completions', {
@@ -1975,7 +2048,7 @@ Never return raw HTML/CSS/JS code to the chat. These files exist only inside the
           Authorization: `Bearer ${apiKey}`,
         },
         redirect: 'error',
-        signal: makeTimeoutSignal(timeoutMs, signal),
+        signal: makeTimeoutSignal(25000, signal),
         body: JSON.stringify({
           model,
           temperature: 0.25,
@@ -1988,15 +2061,26 @@ Never return raw HTML/CSS/JS code to the chat. These files exist only inside the
       });
       const data = await readJsonResponse(response);
       if (!response.ok) {
+        lastDiagnostic = `Model ${model} returned HTTP ${response.status}.`;
         if (response.status === 429 || response.status >= 500) {
           lastStatus = response.status;
           continue;
         }
-        throw new Error(`Zynthrion could not update the preview (HTTP ${response.status}).`);
+        throw new Error(`Zynthrion Coder model ${model} returned HTTP ${response.status}.`);
       }
       const rawText = data?.choices?.[0]?.message?.content;
       if (typeof rawText !== 'string') throw new Error('Zynthrion returned an invalid preview response.');
-      const parsed = parseAiFileOutput(rawText, currentFiles);
+      let parsed;
+      try {
+        parsed = extractZynthrionPreviewOutput(rawText, currentFiles);
+      } catch (extractionError) {
+        try {
+          parsed = parseAiFileOutput(rawText, currentFiles);
+        } catch {
+          lastDiagnostic = `Model ${model} returned unusable HTML: ${extractionError.message}`;
+          continue;
+        }
+      }
       new Function(parsed.files['app.js']);
       if (!parsed.files['app.js'].includes(MODAL_SAFETY_MARKER)) {
         parsed.files['app.js'] = `${parsed.files['app.js']}\n${MODAL_SAFETY_SCRIPT}`;
@@ -2010,12 +2094,17 @@ Never return raw HTML/CSS/JS code to the chat. These files exist only inside the
       if (error?.name === 'AbortError') throw error;
       if (error?.status === 429 || (Number.isInteger(error?.status) && error.status >= 500)) {
         lastStatus = error.status;
+        lastDiagnostic = `Model ${model} failed with HTTP ${error.status}.`;
+        continue;
+      }
+      if (error instanceof SyntaxError) {
+        lastDiagnostic = `Model ${model} returned invalid JavaScript: ${error.message}`;
         continue;
       }
       throw error;
     }
   }
-  const error = new Error('Zynthrion AI is temporarily unavailable. Please try again.');
+  const error = new Error(`Zynthrion Coder could not generate the live preview. ${lastDiagnostic}`);
   error.status = lastStatus === 429 ? 429 : 503;
   throw error;
 }
@@ -2069,10 +2158,10 @@ export async function runZynthrionChat({
   const classified = classifyZynthrionPrompt({ prompt, imageDataUrl });
   const fallbackModels = [
     classified.model,
-    'qwen/qwen2.5-coder-32b-instruct',
     'meta/llama-3.3-70b-instruct',
-    'nvidia/nemotron-3.5-super-vl',
-    'deepseek-ai/deepseek-r1',
+    'qwen/qwen2.5-coder-32b-instruct',
+    'nvidia/llama-3.1-nemotron-70b-instruct',
+    'mistralai/mistral-large-2-instruct',
     'qwen/qwen3-coder-480b-a35b-instruct',
   ].filter((model, index, models) => models.indexOf(model) === index);
   const recentHistory = Array.isArray(history)
@@ -2102,7 +2191,7 @@ export async function runZynthrionChat({
           Authorization: `Bearer ${apiKey}`,
         },
         redirect: 'error',
-        signal: makeTimeoutSignal(timeoutMs, signal),
+        signal: makeTimeoutSignal(25000, signal),
         body: JSON.stringify({
           model,
           temperature: 0.35,

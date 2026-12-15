@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   classifyAiTask,
   discoverProviderModels,
+  extractZynthrionPreviewOutput,
   FREE_PROVIDERS,
   parseAiFileOutput,
   routeByokWebsiteEdit,
@@ -16,6 +17,24 @@ const fallbackFiles = {
   'styles.css': 'body { color: black; }',
   'app.js': 'document.body.dataset.ready = "true";',
 };
+
+test('Zynthrion Coder extracts fenced and raw HTML without JSON parsing', () => {
+  const fenced = extractZynthrionPreviewOutput(
+    '```html\n<!DOCTYPE html><html><head><title>Fenced</title></head><body><main>Fenced page</main></body></html>\n```',
+    fallbackFiles,
+  );
+  assert.match(fenced.previewHtml, /<main>Fenced page<\/main>/);
+  assert.equal(fenced.files['index.html'], fenced.previewHtml);
+  assert.doesNotMatch(fenced.summary, /```|<!DOCTYPE|<html/i);
+
+  const raw = extractZynthrionPreviewOutput(
+    'Here is the updated page:\n<!DOCTYPE html><html><head><title>Raw</title></head><body><main>Raw page</main></body></html>',
+    fallbackFiles,
+  );
+  assert.match(raw.previewHtml, /<main>Raw page<\/main>/);
+  assert.equal(raw.files['index.html'], raw.previewHtml);
+  assert.doesNotMatch(raw.summary, /<!DOCTYPE|<html/i);
+});
 
 test('parses delimiter output with fenced HTML, CSS, and JavaScript', () => {
   const parsed = parseAiFileOutput(`<<<SUMMARY>>>
