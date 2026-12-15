@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiteVault — Account Login</title>
+  <style>
+    :root {
+      --bg: #f8f9fb;
+      --surface: #ffffff;
+      --ink: #111625;
+      --muted: #5b6478;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --border: #e2e7f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 18px 44px rgba(17, 22, 37, 0.08);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 22px;
+      letter-spacing: -0.02em;
+    }
+    .back-link {
+      font-size: 13px;
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #f1f4f9;
+      padding: 4px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 9px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13.5px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 2px 6px rgba(17, 22, 37, 0.06);
+    }
+    .field {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    label {
+      font-size: 13px;
+      font-weight: 600;
+    }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus {
+      border-color: var(--accent);
+    }
+    .btn-primary {
+      width: 100%;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 11px 16px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-link {
+      background: none;
+      border: none;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 0;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    .status {
+      margin-top: 14px;
+      padding: 11px 13px;
+      border-radius: 9px;
+      font-size: 13px;
+      line-height: 1.45;
+      display: none;
+    }
+    .status.show { display: block; }
+    .status.info { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    .status.success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .status.error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .verified-box {
+      display: none;
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+    }
+    .verified-box.show { display: block; }
+    .btn-secondary {
+      margin-top: 10px;
+      width: 100%;
+      background: #111625;
+      color: #fff;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 9px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-google {
+      width: 100%;
+      background: #fff;
+      color: var(--ink);
+      border: 1px solid var(--border);
+      padding: 11px 16px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 14px;
+    }
+    .set-password-panel {
+      display: none;
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+    }
+    .set-password-panel.show { display: block; }
+  </style>
+</head>
+<body>
+  <main class="auth-card">
+    <div class="brand">
+      <h1>SiteVault Account</h1>
+      <a class="back-link" href="/">← Marketplace</a>
+    </div>
+
+    <div class="tabs">
+      <button type="button" class="tab-btn active" id="tab-login">Log In</button>
+      <button type="button" class="tab-btn" id="tab-signup">Sign Up</button>
+    </div>
+
+    <button type="button" class="btn-google" id="google-btn">Continue with Google</button>
+    <p style="text-align:center;color:#5b6478;font-size:12px;margin:0 0 14px;">or use your email</p>
+
+    <form id="auth-form">
+      <div class="field">
+        <label for="email">Email Address</label>
+        <input type="email" id="email" placeholder="you@gmail.com" required autocomplete="email" />
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="Minimum 6 characters" required minlength="6" autocomplete="current-password" />
+      </div>
+
+      <button type="submit" class="btn-primary" id="submit-btn">Log In</button>
+      <button type="button" class="btn-link" id="forgot-btn">Forgot password?</button>
+    </form>
+
+    <div id="status-box" class="status" role="status"></div>
+
+    <section id="set-password-panel" class="set-password-panel">
+      <strong>Set a SiteVault Password</strong>
+      <p style="margin:6px 0 12px;font-size:13px;color:#334155;">Add a password to sign in later with either Google or your Gmail and password.</p>
+      <form id="set-password-form">
+        <div class="field">
+          <label for="new-password">New Password</label>
+          <input type="password" id="new-password" minlength="6" autocomplete="new-password" required />
+        </div>
+        <div class="field">
+          <label for="confirm-password">Confirm Password</label>
+          <input type="password" id="confirm-password" minlength="6" autocomplete="new-password" required />
+        </div>
+        <button type="submit" class="btn-primary" id="save-password-btn">Save Password</button>
+        <button type="button" class="btn-link" id="skip-password-btn">Skip for now</button>
+      </form>
+    </section>
+
+    <div id="verified-panel" class="verified-box">
+      <strong id="verified-email-text"></strong>
+      <p style="margin:6px 0 0;font-size:13px;color:#166534;">Email verified. You now have full access.</p>
+      <button type="button" class="btn-primary" style="margin-top:12px;" onclick="window.location.href='/'">Continue to SiteVault</button>
+      <button type="button" class="btn-secondary" id="logout-btn">Sign Out</button>
+    </div>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+    import {
+      getAuth,
+      createUserWithEmailAndPassword,
+      signInWithEmailAndPassword,
+      sendEmailVerification,
+      sendPasswordResetEmail,
+      signOut,
+      onAuthStateChanged,
+      GoogleAuthProvider,
+      signInWithPopup,
+      EmailAuthProvider,
+      linkWithCredential,
+    } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBEgWNy0i87AoIr08N3SL1ndloJyD2hzwI",
+      authDomain: "site-vault-ai.firebaseapp.com",
+      projectId: "site-vault-ai",
+      storageBucket: "site-vault-ai.firebasestorage.app",
+      messagingSenderId: "906369776050",
+      appId: "1:906369776050:web:3206a2df4086d97ca78cab",
+      measurementId: "G-BVWVJWGWVZ"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+
+    let mode = 'login';
+    const tabLogin = document.getElementById('tab-login');
+    const tabSignup = document.getElementById('tab-signup');
+    const submitBtn = document.getElementById('submit-btn');
+    const forgotBtn = document.getElementById('forgot-btn');
+    const authForm = document.getElementById('auth-form');
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const statusBox = document.getElementById('status-box');
+    const verifiedPanel = document.getElementById('verified-panel');
+    const verifiedEmailText = document.getElementById('verified-email-text');
+    const logoutBtn = document.getElementById('logout-btn');
+    const googleBtn = document.getElementById('google-btn');
+    const setPasswordPanel = document.getElementById('set-password-panel');
+    const setPasswordForm = document.getElementById('set-password-form');
+    const newPasswordInput = document.getElementById('new-password');
+    const confirmPasswordInput = document.getElementById('confirm-password');
+    const savePasswordBtn = document.getElementById('save-password-btn');
+    const skipPasswordBtn = document.getElementById('skip-password-btn');
+    let passwordSetupUser = null;
+    let skippedPasswordSetupUid = null;
+
+    function showStatus(type, message) {
+      statusBox.className = `status show ${type}`;
+      statusBox.textContent = message;
+    }
+
+    function setMode(nextMode) {
+      mode = nextMode;
+      tabLogin.classList.toggle('active', mode === 'login');
+      tabSignup.classList.toggle('active', mode === 'signup');
+      submitBtn.textContent = mode === 'login' ? 'Log In' : 'Create Account';
+      forgotBtn.style.display = mode === 'login' ? 'inline-block' : 'none';
+      passwordInput.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+      statusBox.className = 'status';
+    }
+
+    tabLogin.addEventListener('click', () => setMode('login'));
+    tabSignup.addEventListener('click', () => setMode('signup'));
+
+    function renderSignedInUser(user) {
+      const needsPassword = user?.providerData?.some((item) => item.providerId === 'google.com') &&
+        !user.providerData.some((item) => item.providerId === 'password') &&
+        skippedPasswordSetupUid !== user.uid;
+      if (user && user.emailVerified && (passwordSetupUser || needsPassword)) {
+        passwordSetupUser = user;
+        authForm.style.display = 'none';
+        googleBtn.style.display = 'none';
+        setPasswordPanel.classList.add('show');
+        verifiedPanel.classList.remove('show');
+      } else if (user && user.emailVerified) {
+        passwordSetupUser = null;
+        authForm.style.display = 'none';
+        googleBtn.style.display = 'none';
+        setPasswordPanel.classList.remove('show');
+        verifiedEmailText.textContent = `Signed in as ${user.email}`;
+        verifiedPanel.classList.add('show');
+      } else {
+        passwordSetupUser = null;
+        authForm.style.display = 'block';
+        googleBtn.style.display = 'block';
+        setPasswordPanel.classList.remove('show');
+        verifiedPanel.classList.remove('show');
+      }
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      renderSignedInUser(user);
+    });
+
+    googleBtn.addEventListener('click', async () => {
+      googleBtn.disabled = true;
+      try {
+        const provider = new GoogleAuthProvider();
+        const credential = await signInWithPopup(auth, provider);
+        const hasPassword = credential.user.providerData.some((item) => item.providerId === 'password');
+        if (!hasPassword) {
+          passwordSetupUser = credential.user;
+          renderSignedInUser(credential.user);
+        }
+      } catch (err) {
+        showStatus('error', err.message.replace('Firebase: ', ''));
+      } finally {
+        googleBtn.disabled = false;
+      }
+    });
+
+    setPasswordForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const user = auth.currentUser || passwordSetupUser;
+      if (!user?.email) {
+        showStatus('error', 'Sign in with Google again before setting a password.');
+        return;
+      }
+      if (newPasswordInput.value !== confirmPasswordInput.value) {
+        showStatus('error', 'The passwords do not match.');
+        return;
+      }
+      savePasswordBtn.disabled = true;
+      try {
+        const credential = EmailAuthProvider.credential(user.email, newPasswordInput.value);
+        const linked = await linkWithCredential(user, credential);
+        passwordSetupUser = null;
+        skippedPasswordSetupUid = null;
+        renderSignedInUser(linked.user);
+        showStatus('success', 'Password saved. You can now sign in with Google or your Gmail and password.');
+      } catch (err) {
+        showStatus('error', err.message.replace('Firebase: ', ''));
+      } finally {
+        savePasswordBtn.disabled = false;
+      }
+    });
+
+    skipPasswordBtn.addEventListener('click', () => {
+      if (passwordSetupUser) skippedPasswordSetupUid = passwordSetupUser.uid;
+      passwordSetupUser = null;
+      renderSignedInUser(auth.currentUser);
+      showStatus('info', 'Password setup skipped. You can add one later from your account.');
+    });
+
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = emailInput.value.trim();
+      const password = passwordInput.value;
+      submitBtn.disabled = true;
+
+      try {
+        if (mode === 'signup') {
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          await sendEmailVerification(cred.user);
+          await signOut(auth);
+          showStatus(
+            'success',
+            `Account created! A verification email has been sent to ${email}. Please check your Gmail inbox (and Spam folder), click the link, and then log in.`
+          );
+          setMode('login');
+        } else {
+          const cred = await signInWithEmailAndPassword(auth, email, password);
+          if (!cred.user.emailVerified) {
+            await signOut(auth);
+            showStatus(
+              'info',
+              `Your email (${email}) is not verified yet. Please check your Gmail inbox for the verification link before logging in.`
+            );
+            return;
+          }
+          showStatus('success', `Welcome back, ${cred.user.email}! Access granted.`);
+        }
+      } catch (err) {
+        showStatus('error', err.message.replace('Firebase: ', ''));
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    forgotBtn.addEventListener('click', async () => {
+      const email = emailInput.value.trim();
+      if (!email) {
+        showStatus('error', 'Please enter your email address above first so we can send your reset link.');
+        return;
+      }
+      forgotBtn.disabled = true;
+      try {
+        await sendPasswordResetEmail(auth, email);
+        showStatus(
+          'success',
+          `Password reset link sent to ${email}. Check your Gmail inbox to set a new password.`
+        );
+      } catch (err) {
+        showStatus('error', err.message.replace('Firebase: ', ''));
+      } finally {
+        forgotBtn.disabled = false;
+      }
+    });
+
+    logoutBtn.addEventListener('click', async () => {
+      await signOut(auth);
+      showStatus('info', 'Signed out successfully.');
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SiteVault AI – AI Website Builder &amp; Template Marketplace</title>
+    <meta name="description" content="Browse website templates, customize designs and behavior with your own AI provider key, and download the clean source code after purchase with SiteVault AI." />
+    <link rel="canonical" href="https://site-vault-ai.web.app/" />
+    <meta property="og:title" content="SiteVault AI – AI Website Builder &amp; Template Marketplace" />
+    <meta property="og:description" content="Browse website templates, customize designs and behavior with your own AI provider key, and download the clean source code after purchase with SiteVault AI." />
+    <meta property="og:url" content="https://site-vault-ai.web.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SiteVault AI" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="SiteVault AI – AI Website Builder &amp; Template Marketplace" />
+    <meta name="twitter:description" content="Browse website templates, customize designs and behavior with your own AI provider key, and download the clean source code after purchase with SiteVault AI." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "SiteVault AI",
+        "alternateName": "SiteVault",
+        "url": "https://site-vault-ai.web.app/",
+        "description": "Browse website templates, customize designs and behavior with your own AI provider key, and download the clean source code after purchase with SiteVault AI."
+      }
+    </script>
+    <meta name="google-site-verification" content="8KvmVJq7wZKMyHT2h0a_Z8rA4NW4SgDvyoPbvAmt3FY" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+      import {
+        getAuth,
+        createUserWithEmailAndPassword,
+        signInWithEmailAndPassword,
+        sendEmailVerification,
+        sendPasswordResetEmail,
+        signOut,
+        onAuthStateChanged,
+        GoogleAuthProvider,
+        signInWithPopup,
+        EmailAuthProvider,
+        linkWithCredential,
+      } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+
+      const firebaseConfig = {
+        apiKey: "AIzaSyBEgWNy0i87AoIr08N3SL1ndloJyD2hzwI",
+        authDomain: "site-vault-ai.firebaseapp.com",
+        projectId: "site-vault-ai",
+        storageBucket: "site-vault-ai.firebasestorage.app",
+        messagingSenderId: "906369776050",
+        appId: "1:906369776050:web:3206a2df4086d97ca78cab",
+        measurementId: "G-BVWVJWGWVZ"
+      };
+
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+
+      window.siteVaultAuth = {
+        subscribe(cb) {
+          return onAuthStateChanged(auth, (user) => {
+            if (user && user.emailVerified) {
+              cb({ email: user.email, uid: user.uid, emailVerified: true });
+            } else {
+              cb(null);
+            }
+          });
+        },
+        async signUp(email, password) {
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          await sendEmailVerification(cred.user);
+          await signOut(auth);
+          return {
+            message: `Account created! Verification email sent to ${email}. Check your Gmail inbox before logging in.`
+          };
+        },
+        async logIn(email, password) {
+          const cred = await signInWithEmailAndPassword(auth, email, password);
+          if (!cred.user.emailVerified) {
+            await signOut(auth);
+            throw new Error(`Email not verified yet. Please check your Gmail inbox (${email}) and click the verification link first.`);
+          }
+          return { email: cred.user.email, uid: cred.user.uid, emailVerified: true };
+        },
+        async signInWithGoogle() {
+          const provider = new GoogleAuthProvider();
+          const cred = await signInWithPopup(auth, provider);
+          if (!cred.user.emailVerified) {
+            await signOut(auth);
+            throw new Error('A verified Google account is required.');
+          }
+          const passwordLinked = cred.user.providerData.some((item) => item.providerId === 'password');
+          return {
+            email: cred.user.email,
+            uid: cred.user.uid,
+            emailVerified: true,
+            passwordLinked,
+          };
+        },
+        async linkPassword(password) {
+          const user = auth.currentUser;
+          if (!user || !user.emailVerified || !user.email) {
+            throw new Error('Sign in with Google again before setting a password.');
+          }
+          const credential = EmailAuthProvider.credential(user.email, password);
+          const linked = await linkWithCredential(user, credential);
+          return { email: linked.user.email, passwordLinked: true };
+        },
+        async getIdToken() {
+          const user = auth.currentUser;
+          if (!user || !user.emailVerified) {
+            throw new Error('Please sign in with a verified email before purchasing or downloading.');
+          }
+          return user.getIdToken();
+        },
+        async forgotPassword(email) {
+          await sendPasswordResetEmail(auth, email);
+          return { message: `Password reset link sent to ${email}. Please check your Gmail inbox.` };
+        },
+        async logOut() {
+          await signOut(auth);
+        }
+      };
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
