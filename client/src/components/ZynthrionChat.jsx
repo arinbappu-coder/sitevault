@@ -19,11 +19,41 @@ export default function ZynthrionChat({ authUser, subscription, onSubscribe, onO
   const [sessionId, setSessionId] = useState('');
   const [previewHtml, setPreviewHtml] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [chatHistory, setChatHistory] = useState(() => {
+    try {
+      const key = `zynthrion_chats_${authUser?.email?.toLowerCase() || 'guest'}`;
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeChatId, setActiveChatId] = useState('');
+  const [weeklyMessagesLeft, setWeeklyMessagesLeft] = useState(
+    typeof subscription?.weeklyMessagesLeft === 'number' ? subscription.weeklyMessagesLeft : 20
+  );
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, busy]);
+
+  useEffect(() => {
+    if (!authUser?.email) return;
+    const key = `zynthrion_chats_${authUser.email.toLowerCase()}`;
+    localStorage.setItem(key, JSON.stringify(chatHistory.slice(0, 30)));
+  }, [chatHistory, authUser?.email]);
+
+  const persistCurrentChat = (nextMessages) => {
+    if (!nextMessages.length || !authUser?.email) return;
+    const id = activeChatId || crypto.randomUUID?.() || `chat-${Date.now()}`;
+    if (!activeChatId) setActiveChatId(id);
+    const title = nextMessages.find((item) => item.role === 'user')?.content?.slice(0, 48) || 'New chat';
+    setChatHistory((current) => [
+      { id, title, updatedAt: new Date().toISOString(), messages: nextMessages },
+      ...current.filter((chat) => chat.id !== id),
+    ].slice(0, 30));
+  };
 
   const attachScreenshot = (event) => {
     const file = event.target.files?.[0];
@@ -53,31 +83,67 @@ export default function ZynthrionChat({ authUser, subscription, onSubscribe, onO
     setImageDataUrl('');
     try {
       const idToken = await window.siteVaultAuth.getIdToken();
-      const data = await apiRequest('/api/zynthrion/edit-template', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          prompt: userMessage.content,
-          sessionId: sessionId || undefined,
-        }),
-      });
-      setSessionId(data.sessionId);
-      setPreviewLoading(true);
-      const previewResponse = await apiRequest(
-        `/api/preview/${data.sessionId}?v=${data.session?.currentIndex ? data.session.history[data.session.currentIndex].version : 1}&paid=0`,
-        { headers: { Authorization: `Bearer ${idToken}` } }
-      );
-      if (typeof previewResponse === 'string') setPreviewHtml(previewResponse);
-      else setPreviewHtml('');
-      setPreviewLoading(false);
-      setMessages((current) => [...current, {
-        role: 'assistant',
-        content: data.summary || 'Updated the live preview.',
-        engine: 'Coder',
-      }]);
+      const buildIntent = /\b(build|create|design|make|edit|update|change|redesign|add|remove|replace|code|page|website|app|landing)\b/i.test(userMessage.content);
+      if (buildIntent) {
+        const data = await apiRequest('/api/zynthrion/edit-template', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            prompt: userMessage.content,
+            sessionId: sessionId || undefined,
+          }),
+        });
+        if (typeof data.subscription?.weeklyMessagesLeft === 'number') {
+          setWeeklyMessagesLeft(data.subscription.weeklyMessagesLeft);
+        }
+        setSessionId(data.sessionId);
+        setPreviewLoading(true);
+        const previewResponse = await apiRequest(
+          `/api/preview/${data.sessionId}?v=${data.session?.currentIndex ? data.session.history[data.session.currentIndex].version : 1}&paid=0`,
+          { headers: { Authorization: `Bearer ${idToken}` } }
+        );
+        if (typeof previewResponse === 'string') setPreviewHtml(previewResponse);
+        setPreviewLoading(false);
+        const assistantMessage = {
+          role: 'assistant',
+          content: data.summary || 'Updated the live preview.',
+          engine: 'Coder',
+        };
+        setMessages((current) => {
+          const next = [...current, assistantMessage];
+          persistCurrentChat(next);
+          return next;
+        });
+      } else {
+        const data = await apiRequest('/api/zynthrion/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            message: userMessage.content,
+            history: messages.slice(-6),
+            imageDataUrl: userMessage.imageDataUrl || null,
+          }),
+        });
+        if (typeof data.subscription?.weeklyMessagesLeft === 'number') {
+          setWeeklyMessagesLeft(data.subscription.weeklyMessagesLeft);
+        }
+        const assistantMessage = {
+          role: 'assistant',
+          content: data.answer,
+          engine: data.engine,
+        };
+        setMessages((current) => {
+          const next = [...current, assistantMessage];
+          persistCurrentChat(next);
+          return next;
+        });
+      }
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -114,6 +180,12 @@ export default function ZynthrionChat({ authUser, subscription, onSubscribe, onO
                 </article>
               ))}
             </div>
+            <div className="sv-zynthrion-plan-terms">
+              <strong>Zynthrion Pro — 1 Month Access ($9 / month)</strong>
+              <span>20 AI messages / week · resets every 7 days</span>
+              <span>Includes Zynthrion AI Chat + Live Preview and AI Website Editing in Studio</span>
+              <small>Source code ZIP export is purchased separately per template ($4–$5).</small>
+            </div>
             <button
               type="button"
               className="btn btn-primary"
@@ -138,10 +210,60 @@ export default function ZynthrionChat({ authUser, subscription, onSubscribe, onO
             <span>Zynthrion AI</span>
           </button>
           <button type="button" className="btn btn-outline sv-zynthrion-back" onClick={onBack}>← Back to Marketplace</button>
-          <span className="sv-zynthrion-pro-badge">PRO</span>
+          <span className="sv-zynthrion-pro-badge">
+            {authUser?.email?.toLowerCase() === 'arinbappu@gmail.com'
+              ? 'UNLIMITED · PRO'
+              : `${weeklyMessagesLeft} / 20 weekly messages left`}
+          </span>
         </div>
       </header>
       <div className="sv-zynthrion-chat sv-zynthrion-split">
+        <aside className="sv-zynthrion-history">
+          <button
+            type="button"
+            className="sv-zynthrion-new-chat"
+            onClick={() => {
+              setMessages([]);
+              setSessionId('');
+              setPreviewHtml('');
+              setActiveChatId('');
+              setError('');
+            }}
+          >
+            <span>＋</span> New Chat
+          </button>
+          <div className="sv-zynthrion-history-label">Chat History</div>
+          <div className="sv-zynthrion-history-list">
+            {chatHistory.map((chat) => (
+              <article className={activeChatId === chat.id ? 'active' : ''} key={chat.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveChatId(chat.id);
+                    setMessages(Array.isArray(chat.messages) ? chat.messages : []);
+                  }}
+                >
+                  {chat.title}
+                </button>
+                <button
+                  type="button"
+                  className="sv-zynthrion-history-delete"
+                  aria-label={`Delete ${chat.title}`}
+                  onClick={() => {
+                    setChatHistory((current) => current.filter((item) => item.id !== chat.id));
+                    if (activeChatId === chat.id) {
+                      setActiveChatId('');
+                      setMessages([]);
+                    }
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              </article>
+            ))}
+            {!chatHistory.length && <p>No saved chats yet.</p>}
+          </div>
+        </aside>
         <section className="sv-zynthrion-chat-column">
         <div className="sv-zynthrion-messages" aria-live="polite">
           {!messages.length && (
@@ -186,6 +308,12 @@ export default function ZynthrionChat({ authUser, subscription, onSubscribe, onO
           <textarea
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             maxLength={6000}
             placeholder="Message Zynthrion…"
             rows={2}

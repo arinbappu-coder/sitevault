@@ -70,7 +70,7 @@ import { initStores as initPromoStore } from './promoStore.js';
 import { initStores as initCourseStore } from './courseStore.js';
 import { initStores as initSessionStore } from './sessionStore.js';
 import { initStores as initPaymentConfigStore } from './paymentConfigStore.js';
-import { initSubscriptionStore, getSubscriptionStatus, grantProSubscription } from './subscriptionStore.js';
+import { initSubscriptionStore, getSubscriptionStatus, grantProSubscription, consumeZynthrionMessage } from './subscriptionStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -560,6 +560,10 @@ app.post('/api/zynthrion/edit-template',
     if (!prompt || prompt.length > 6000) {
       return res.status(400).json({ error: 'Edit prompt must be between 1 and 6,000 characters.' });
     }
+    const usage = await consumeZynthrionMessage(req.firebaseUser.email);
+    if (!usage.allowed && usage.status === 429) {
+      return res.status(429).json({ error: `Weekly limit of 20 messages reached. Resets in ${usage.resetDays} day${usage.resetDays === 1 ? '' : 's'}.` });
+    }
     let sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : '';
     let raw = sessionId ? getRawSession(sessionId) : null;
     if (!sessionId) {
@@ -608,10 +612,11 @@ app.post('/api/zynthrion/edit-template',
         summary: result.summary,
         model: result.model,
         sessionId,
+        subscription: getSubscriptionStatus(req.firebaseUser.email),
       });
     } catch (error) {
       if (error?.status === 429) return res.status(429).json({ error: 'Zynthrion AI is busy. Please try again shortly.' });
-      if (error?.status === 503) return res.status(503).json({ error: 'Zynthrion AI is temporarily unavailable.' });
+      if (error?.status === 503) return res.status(503).json({ error: error.message || 'Zynthrion AI is temporarily unavailable.' });
       return res.status(502).json({ error: 'Zynthrion could not update the live preview.' });
     }
   });
@@ -653,6 +658,10 @@ app.post('/api/zynthrion/chat',
         imageDataUrl.length > 8 * 1024 * 1024)) {
       return res.status(400).json({ error: 'Screenshot must be a PNG, JPEG, WebP, or GIF data URL smaller than 8 MB.' });
     }
+    const usage = await consumeZynthrionMessage(req.firebaseUser.email);
+    if (!usage.allowed && usage.status === 429) {
+      return res.status(429).json({ error: `Weekly limit of 20 messages reached. Resets in ${usage.resetDays} day${usage.resetDays === 1 ? '' : 's'}.` });
+    }
     try {
       const result = await runZynthrionChat({
         prompt,
@@ -660,13 +669,13 @@ app.post('/api/zynthrion/chat',
         imageDataUrl,
         signal: req.signal,
       });
-      return res.json(result);
+      return res.json({ ...result, subscription: getSubscriptionStatus(req.firebaseUser.email) });
     } catch (error) {
       if (error?.status === 429) {
         return res.status(429).json({ error: 'Zynthrion AI is busy. Please try again shortly.' });
       }
       if (error?.status === 503) {
-        return res.status(503).json({ error: 'Zynthrion AI is temporarily unavailable.' });
+        return res.status(503).json({ error: error.message || 'Zynthrion AI is temporarily unavailable.' });
       }
       return res.status(502).json({ error: 'Zynthrion AI could not complete the request.' });
     }

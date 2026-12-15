@@ -8,6 +8,8 @@ const DATA_DIR = path.join(__dirname, '.data');
 const SUBSCRIPTIONS_FILE = path.join(DATA_DIR, 'subscriptions.json');
 const SUBSCRIPTION_COLLECTION = 'sitevault_subscriptions';
 const ADMIN_EMAIL = 'arinbappu@gmail.com';
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const WEEKLY_MESSAGE_LIMIT = 20;
 
 let subscriptions = {};
 
@@ -46,7 +48,7 @@ export async function initSubscriptionStore() {
 export function getSubscriptionStatus(email) {
   const normalizedEmail = normalizeEmail(email);
   if (normalizedEmail === ADMIN_EMAIL) {
-    return { active: true, plan: 'pro', expiresAt: null };
+    return { active: true, plan: 'pro', expiresAt: null, weeklyMessagesUsed: 0, weeklyMessagesLeft: WEEKLY_MESSAGE_LIMIT, weekWindowStart: null, adminBypass: true };
   }
   const subscription = subscriptions[normalizedEmail];
   const expiresAt = typeof subscription?.expiresAt === 'string'
@@ -54,9 +56,61 @@ export function getSubscriptionStatus(email) {
     : '';
   const expiresTime = Date.parse(expiresAt);
   if (subscription?.plan === 'pro' && Number.isFinite(expiresTime) && expiresTime > Date.now()) {
-    return { active: true, plan: 'pro', expiresAt };
+    const usage = normalizeWeeklyUsage(subscription);
+    return {
+      active: true,
+      plan: 'pro',
+      expiresAt,
+      weeklyMessagesUsed: usage.weeklyMessagesUsed,
+      weeklyMessagesLeft: Math.max(0, WEEKLY_MESSAGE_LIMIT - usage.weeklyMessagesUsed),
+      weekWindowStart: usage.weekWindowStart,
+      adminBypass: false,
+    };
   }
   return { active: false };
+}
+
+function normalizeWeeklyUsage(subscription) {
+  const startTime = Date.parse(subscription?.weekWindowStart);
+  if (!Number.isFinite(startTime) || Date.now() - startTime >= WEEK_MS) {
+    return { weeklyMessagesUsed: 0, weekWindowStart: new Date().toISOString() };
+  }
+  return {
+    weeklyMessagesUsed: Number.isInteger(subscription?.weeklyMessagesUsed) && subscription.weeklyMessagesUsed >= 0
+      ? subscription.weeklyMessagesUsed
+      : 0,
+    weekWindowStart: subscription.weekWindowStart,
+  };
+}
+
+export async function consumeZynthrionMessage(email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (normalizedEmail === ADMIN_EMAIL) {
+    return { allowed: true, ...getSubscriptionStatus(normalizedEmail), adminBypass: true };
+  }
+  const subscription = subscriptions[normalizedEmail];
+  if (!subscription?.plan || subscription.plan !== 'pro') {
+    return { allowed: false, status: 403 };
+  }
+  const usage = normalizeWeeklyUsage(subscription);
+  if (usage.weeklyMessagesUsed >= WEEKLY_MESSAGE_LIMIT) {
+    const resetTime = Date.parse(usage.weekWindowStart) + WEEK_MS;
+    const days = Math.max(1, Math.ceil((resetTime - Date.now()) / (24 * 60 * 60 * 1000)));
+    return { allowed: false, status: 429, resetDays: days };
+  }
+  const next = {
+    ...subscription,
+    weeklyMessagesUsed: usage.weeklyMessagesUsed + 1,
+    weekWindowStart: usage.weekWindowStart,
+  };
+  subscriptions[normalizedEmail] = next;
+  const db = getFirestoreDb();
+  if (db) {
+    await db.collection(SUBSCRIPTION_COLLECTION).doc(normalizedEmail).set(next);
+  } else {
+    saveSubscriptions(subscriptions);
+  }
+  return { allowed: true, ...getSubscriptionStatus(normalizedEmail) };
 }
 
 export async function grantProSubscription(email, days = 30, source = 'gumroad') {
@@ -74,6 +128,8 @@ export async function grantProSubscription(email, days = 30, source = 'gumroad')
     expiresAt,
     source: typeof source === 'string' && source.trim() ? source.trim().slice(0, 80) : 'gumroad',
     grantedAt: new Date().toISOString(),
+    weeklyMessagesUsed: 0,
+    weekWindowStart: new Date().toISOString(),
   };
   const db = getFirestoreDb();
   if (db) {

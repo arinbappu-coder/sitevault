@@ -346,7 +346,11 @@ export default function StudioEditor({
               <div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#5b6478' }}>ZYNTHRION PRO</div>
                 <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 2 }}>
-                  {isZynthrionPro ? 'Active · Zynthrion Coder' : 'Subscription required'}
+                  {isZynthrionPro
+                    ? authUser?.email?.toLowerCase() === 'arinbappu@gmail.com'
+                      ? 'Active · Unlimited Pro'
+                      : `Active · ${subscription?.weeklyMessagesLeft ?? 20} / 20 weekly messages left`
+                    : 'Subscription required'}
                 </div>
               </div>
             </div>
@@ -358,6 +362,12 @@ export default function StudioEditor({
               <Sparkles size={18} />
               <h3>Zynthrion Pro AI</h3>
               <p>Subscribe to Zynthrion Pro to Edit Websites with AI.</p>
+              <div className="sv-zynthrion-plan-terms">
+                <strong>Zynthrion Pro — 1 Month Access ($9 / month)</strong>
+                <span>20 AI messages / week · resets every 7 days</span>
+                <span>Includes Zynthrion AI Chat + Live Preview and AI Website Editing in Studio</span>
+                <small>Source code ZIP export is purchased separately per template ($4–$5).</small>
+              </div>
               <button
                 type="button"
                 className="btn btn-primary"

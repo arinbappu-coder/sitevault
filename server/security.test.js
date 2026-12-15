@@ -7,6 +7,7 @@ import { setFirebaseAuthVerifierForTests } from './firebaseAuth.js';
 import { discoverProviderModels } from './aiProviders.js';
 import { createGeneratedSession, createSession, deleteSession, getRawSession } from './sessionStore.js';
 import { getTemplateById, TEMPLATES } from './templates/index.js';
+import { consumeZynthrionMessage, grantProSubscription } from './subscriptionStore.js';
 
 const tokens = new Map([
   ['owner-token', { uid: 'security-test-owner', email: 'owner@example.test', emailVerified: true }],
@@ -119,6 +120,19 @@ test('Zynthrion chat rejects unauthenticated and non-subscriber users before ext
     error: 'Zynthrion Pro subscription required.',
     subscription_required: true,
   });
+});
+
+test('Zynthrion Pro usage resets after 20 weekly messages', async () => {
+  const email = 'weekly-limit@example.test';
+  await grantProSubscription(email, 30, 'test');
+  for (let index = 0; index < 20; index += 1) {
+    const usage = await consumeZynthrionMessage(email);
+    assert.equal(usage.allowed, true);
+  }
+  const exhausted = await consumeZynthrionMessage(email);
+  assert.equal(exhausted.allowed, false);
+  assert.equal(exhausted.status, 429);
+  assert.ok(exhausted.resetDays >= 1);
 });
 
 test('course mutations require the verified admin and video uploads are validated', async () => {

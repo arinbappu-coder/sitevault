@@ -1947,7 +1947,7 @@ export async function runZynthrionTemplateEdit({
     ? process.env.NVIDIA_API_KEY.trim()
     : '';
   if (!apiKey) {
-    const error = new Error('Zynthrion AI is temporarily unavailable.');
+    const error = new Error('Server NVIDIA_API_KEY is not configured yet in Render Environment Variables.');
     error.status = 503;
     throw error;
   }
@@ -1959,8 +1959,11 @@ export async function runZynthrionTemplateEdit({
 Never return raw HTML/CSS/JS code to the chat. These files exist only inside the protected preview system. Return the complete protected file markers for server-side parsing, plus a concise summary.`;
   const userPrompt = buildUserPrompt(prompt.trim(), currentFiles);
   const models = [
+    'qwen/qwen2.5-coder-32b-instruct',
+    'meta/llama-3.3-70b-instruct',
+    'nvidia/nemotron-3.5-super-vl',
+    'deepseek-ai/deepseek-r1',
     'qwen/qwen3-coder-480b-a35b-instruct',
-    'nvidia/nemotron-3-ultra-550b-a55b',
   ];
   let lastStatus = 503;
   for (const model of models) {
@@ -2055,7 +2058,7 @@ export async function runZynthrionChat({
     ? process.env.NVIDIA_API_KEY.trim()
     : '';
   if (!apiKey) {
-    const error = new Error('Zynthrion AI is temporarily unavailable.');
+    const error = new Error('Server NVIDIA_API_KEY is not configured yet in Render Environment Variables.');
     error.status = 503;
     throw error;
   }
@@ -2066,9 +2069,11 @@ export async function runZynthrionChat({
   const classified = classifyZynthrionPrompt({ prompt, imageDataUrl });
   const fallbackModels = [
     classified.model,
-    'nvidia/nemotron-3-ultra-550b-a55b',
-    'qwen/qwen3-coder-480b-a35b-instruct',
+    'qwen/qwen2.5-coder-32b-instruct',
+    'meta/llama-3.3-70b-instruct',
+    'nvidia/nemotron-3.5-super-vl',
     'deepseek-ai/deepseek-r1',
+    'qwen/qwen3-coder-480b-a35b-instruct',
   ].filter((model, index, models) => models.indexOf(model) === index);
   const recentHistory = Array.isArray(history)
     ? history

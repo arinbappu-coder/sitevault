@@ -4447,3 +4447,152 @@ select:focus-visible {
     border-bottom: 1px solid rgba(148, 163, 184, 0.12);
   }
 }
+
+.sv-zynthrion-chat.sv-zynthrion-split {
+  width: 100vw;
+  max-width: 100%;
+  height: calc(100vh - 64px);
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  grid-template-columns: 220px minmax(300px, 34%) minmax(420px, 1fr);
+  grid-template-rows: 1fr;
+}
+
+.sv-zynthrion-history {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  border-right: 1px solid rgba(148, 163, 184, 0.12);
+  background: #10131d;
+  padding: 12px;
+}
+
+.sv-zynthrion-new-chat {
+  min-height: 40px;
+  border: 1px solid rgba(129, 140, 248, 0.32);
+  border-radius: 9px;
+  background: #171b27;
+  color: #eef2ff;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.sv-zynthrion-new-chat span {
+  color: #818cf8;
+  font-size: 18px;
+  margin-right: 5px;
+}
+
+.sv-zynthrion-history-label {
+  padding: 16px 4px 8px;
+  color: #8f99af;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sv-zynthrion-history-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sv-zynthrion-history-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.sv-zynthrion-history-list article.active,
+.sv-zynthrion-history-list article:hover {
+  background: #1b2030;
+}
+
+.sv-zynthrion-history-list article > button:first-child {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: #d7dbea;
+  padding: 9px 8px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sv-zynthrion-history-delete {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #8f99af;
+  cursor: pointer;
+}
+
+.sv-zynthrion-history-list p {
+  color: #768196;
+  font-size: 11px;
+  padding: 8px 4px;
+}
+
+.sv-zynthrion-plan-terms {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #c7d2fe;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #312e81;
+  text-align: left;
+}
+
+.sv-zynthrion-plan-terms strong {
+  font-size: 13px;
+}
+
+.sv-zynthrion-plan-terms span,
+.sv-zynthrion-plan-terms small {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+@media (max-width: 1100px) {
+  .sv-zynthrion-chat.sv-zynthrion-split {
+    grid-template-columns: 180px minmax(280px, 42%) minmax(360px, 58%);
+  }
+}
+
+@media (max-width: 820px) {
+  .sv-zynthrion-chat.sv-zynthrion-split {
+    height: auto;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(520px, 58vh) minmax(420px, 42vh);
+    overflow-y: auto;
+  }
+
+  .sv-zynthrion-history {
+    grid-template-rows: auto auto auto;
+  }
+
+  .sv-zynthrion-history-list {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+  }
+
+  .sv-zynthrion-history-list article {
+    min-width: 180px;
+  }
+}
