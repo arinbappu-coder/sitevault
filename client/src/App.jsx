@@ -311,6 +311,16 @@ export default function App() {
   useEffect(() => {
     const isLearnPage = appPage === 'learn';
     const isZynthrionPage = appPage === 'zynthrion';
+    const favicon = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
+    if (!favicon) {
+      const svgFavicon = document.createElement('link');
+      svgFavicon.rel = 'icon';
+      svgFavicon.type = 'image/svg+xml';
+      svgFavicon.href = '/favicon.svg';
+      document.head.appendChild(svgFavicon);
+    } else if (!favicon.href.endsWith('/favicon.svg')) {
+      favicon.href = '/favicon.svg';
+    }
     const title = isZynthrionPage
       ? 'Zynthrion Pro | AI Coding & Reasoning Assistant'
       : isLearnPage
