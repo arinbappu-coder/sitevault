@@ -2,7 +2,7 @@
 
 **SiteVault AI** is an AI website builder and template marketplace built to help students, school clubs, and small creators launch clean websites fast.
 
-Live demo: https://web.app
+Live demo: https://site-vault-ai.web.app/
 
 ## Existing Base (Prior to Hackathon)
 - Frontend web app hosted on Firebase Hosting (`client/`)
